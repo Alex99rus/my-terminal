@@ -796,6 +796,11 @@ body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select:
 .ta-table td { padding: 1px 6px; text-align: right; white-space: nowrap; }
 .ta-table tr.head td { font-size: 0.9em; }
 .ta-table tr.big td { font-weight: 600; font-size: 1.08em; }
+.ta-toggle { position: absolute; top: 1px; right: 1px; pointer-events: auto; cursor: pointer; background: transparent; color: var(--muted); border: 0; font-size: 11px; line-height: 1; padding: 2px 4px; border-radius: 3px; }
+.ta-toggle:hover { color: var(--text); background: var(--border); }
+.ta-table.collapsed { background: rgba(22, 26, 34, 0.88); }
+.ta-table.collapsed > div { display: none; }
+.ta-table.collapsed .ta-toggle { position: static; display: block; padding: 3px 7px; font-size: 12px; }
 .ta-wait { color: var(--muted); font-size: 12px; padding: 4px; }
 
 /* ---------- Окно «Настройки графика» ---------- */

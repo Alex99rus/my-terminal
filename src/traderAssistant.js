@@ -115,6 +115,15 @@ export function taRows(v, p, fmt) {
 }
 
 /** Таблица в левом нижнем углу окна графика */
+// Свёрнута ли таблица (одна настройка на все окна, помнится между запусками)
+const COLLAPSE_KEY = 'my-terminal-ta-collapsed'
+const collapsed = () => {
+  try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
+}
+const setCollapsed = (v) => {
+  try { localStorage.setItem(COLLAPSE_KEY, v ? '1' : '0') } catch {}
+}
+
 export class TATable {
   constructor(pane, ind) {
     this.pane = pane
@@ -122,9 +131,28 @@ export class TATable {
     this.data = null
     this.el = document.createElement('div')
     this.el.className = 'ta-table'
+    this.box = document.createElement('div') // сюда рисуется таблица
+    this.btn = document.createElement('button') // кнопка «свернуть / развернуть» рядом с таблицей
+    this.btn.className = 'ta-toggle'
+    this.btn.onclick = (e) => {
+      e.stopPropagation()
+      setCollapsed(!collapsed())
+      for (const t of TATable.all) t.applyCollapsed()
+    }
+    this.el.append(this.box, this.btn)
+    TATable.all.add(this)
+    this.applyCollapsed()
     pane.el.append(this.el)
     this.updateVisibility()
     this.timer = setInterval(() => this.visible && this.refresh(), CACHE_MS)
+  }
+
+  applyCollapsed() {
+    const c = collapsed()
+    this.el.classList.toggle('collapsed', c)
+    this.btn.textContent = c ? 'ATR ▸' : '✕'
+    this.btn.title = c ? 'Показать таблицу ATR' : 'Скрыть таблицу ATR'
+    this.place()
   }
 
   // Показывать ли таблицу в этом окне (настройка «Где показывать»)
@@ -152,7 +180,7 @@ export class TATable {
       this.data = data
       this.render()
     } catch {
-      this.el.innerHTML = '<div class="ta-wait">Trader Assistant: нет данных</div>'
+      this.box.innerHTML = '<div class="ta-wait">Trader Assistant: нет данных</div>'
     }
   }
 
@@ -179,7 +207,7 @@ export class TATable {
     if (!rows) return
     const size = 12 + 2 * (+this.ind.params.font || 0)
     this.el.style.fontSize = size + 'px'
-    this.el.innerHTML =
+    this.box.innerHTML =
       '<table>' +
       rows
         .map((r) => `<tr class="${r.head ? 'head' : ''} ${r.big ? 'big' : ''}">${r.cells.map((c, i) => `<td style="color:${r.colors[i]}">${c}</td>`).join('')}</tr>`)
@@ -195,8 +223,10 @@ export class TATable {
   }
 
   destroy() {
+    TATable.all.delete(this)
     clearInterval(this.timer)
     clearTimeout(this.pending)
     this.el.remove()
   }
 }
+TATable.all = new Set()
