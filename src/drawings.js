@@ -80,6 +80,13 @@ const settings = {
 }
 const listeners = new Set()
 
+// ---------- История для отката (Ctrl+Z / Ctrl+Y) ----------
+// Снимок всех рисунков берётся при каждом сохранении; перетаскивание сохраняется один раз в конце, поэтому это один шаг.
+const HIST_MAX = 100
+let hist = [] // прежние состояния
+let redoStack = []
+let lastSnap = JSON.stringify(data)
+
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
 }
@@ -141,7 +148,36 @@ export const draw = {
     emit()
   },
   save() {
-    localStorage.setItem(STORAGE, JSON.stringify(data))
+    const snap = JSON.stringify(data)
+    localStorage.setItem(STORAGE, snap)
+    if (snap !== lastSnap) {
+      hist.push(lastSnap)
+      if (hist.length > HIST_MAX) hist.shift()
+      redoStack = []
+      lastSnap = snap
+    }
+  },
+  canUndo: () => hist.length > 0,
+  canRedo: () => redoStack.length > 0,
+  _restore(snap) {
+    for (const k of Object.keys(data)) delete data[k]
+    Object.assign(data, JSON.parse(snap))
+    lastSnap = snap
+    localStorage.setItem(STORAGE, snap)
+    this.selected = null
+    emit()
+  },
+  undo() {
+    if (!hist.length) return false
+    redoStack.push(lastSnap)
+    this._restore(hist.pop())
+    return true
+  },
+  redo() {
+    if (!redoStack.length) return false
+    hist.push(lastSnap)
+    this._restore(redoStack.pop())
+    return true
   },
   subscribe(fn) {
     listeners.add(fn)

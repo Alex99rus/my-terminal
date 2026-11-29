@@ -68,7 +68,22 @@ export function initToolbar({ getActiveKey, getPanes, onStep }) {
     if (!key || !draw.list(key).length) return
     if (confirm(`Удалить все рисунки ${key.split(':')[1]}?`)) draw.clear(key)
   }
-  bar.append(magnetBtn, hideBtn, clearBtn)
+  // ↶ / ↷ — откат и возврат последних действий с рисунками (Ctrl+Z / Ctrl+Y)
+  const undoBtn = document.createElement('button')
+  undoBtn.innerHTML = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>')
+  undoBtn.title = 'Отменить последнее действие с рисунками (Ctrl+Z)'
+  undoBtn.onclick = () => doUndo()
+  const redoBtn = document.createElement('button')
+  redoBtn.innerHTML = svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>')
+  redoBtn.title = 'Вернуть отменённое (Ctrl+Y или Ctrl+Shift+Z)'
+  redoBtn.onclick = () => doRedo()
+  const syncUndo = () => {
+    undoBtn.disabled = !draw.canUndo()
+    redoBtn.disabled = !draw.canRedo()
+  }
+  draw.subscribe(syncUndo)
+  syncUndo()
+  bar.append(undoBtn, redoBtn, magnetBtn, hideBtn, clearBtn)
 
   // Предыдущая / следующая монета из списка или скринера
   if (onStep) {
@@ -435,6 +450,14 @@ export function initToolbar({ getActiveKey, getPanes, onStep }) {
 
   // Короткое сообщение внизу экрана
   let hintTimer
+  function doUndo() {
+    cancelPlacing()
+    hint(draw.undo() ? '↶ Отменено' : 'Больше нечего отменять')
+  }
+  function doRedo() {
+    cancelPlacing()
+    hint(draw.redo() ? '↷ Возвращено' : 'Нечего возвращать')
+  }
   function hint(text) {
     const el = document.getElementById('toast')
     if (!el) return
@@ -468,6 +491,13 @@ export function initToolbar({ getActiveKey, getPanes, onStep }) {
   }, true)
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input, select, textarea')) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) {
+      e.preventDefault()
+      cancelPlacing()
+      if (e.code === 'KeyY' || e.shiftKey) doRedo()
+      else doUndo()
+      return
+    }
     if (e.key === 'Escape') {
       cancelPlacing()
       draw.setTool('cursor')
