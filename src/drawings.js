@@ -26,6 +26,7 @@ export const TOOLS = [
   { code: 'short', title: 'Короткая позиция (шорт)', points: 1 },
   { code: 'ruler', title: 'Линейка (или Shift + щелчок)', points: 0 },
   { code: 'text', title: 'Текст', points: 1 },
+  { code: 'pen', title: 'Карандаш: зажмите и рисуйте от руки (Alt+P)', points: 0 },
 ]
 export const TEXT_SIZES = [12, 14, 18, 24]
 
@@ -101,9 +102,9 @@ export const draw = {
   keys: () => Object.keys(data), // все монеты, на которых есть рисунки
   find: (key, id) => (data[key] || []).find((d) => d.id === id),
 
-  add(key, d) {
+  add(key, d, save = true) {
     ;(data[key] ||= []).push(d)
-    this.save()
+    if (save) this.save()
     emit()
   },
   // save = false — во время перетаскивания: перерисовываем, но в память браузера пишем в конце
@@ -323,6 +324,18 @@ function geometry(d, a, width) {
       const w = Math.max(...lines.map((l) => l.length)) * d.size * 0.58 + 8
       const h = lines.length * d.size * 1.25 + 6
       return { anchors: [], lines: [], box: [x - 4, y - 3, x + w, y + h], x, y, textLines: lines }
+    }
+    case 'pen': {
+      // линия от руки: ломаная по точкам; точки без координат (нет данных) пропускаем
+      const pts = []
+      for (const p of d.pts || []) {
+        const x = X(p.time)
+        const y = Y(p.price)
+        if (x != null && y != null) pts.push([x, y])
+      }
+      if (!pts.length) return null
+      const lines = pts.length === 1 ? [[pts[0][0], pts[0][1], pts[0][0] + 0.01, pts[0][1]]] : pts.slice(1).map((q, i) => [pts[i][0], pts[i][1], q[0], q[1]])
+      return { anchors: [], lines, pts }
     }
     case 'alert':
     case 'hline': {
@@ -611,6 +624,22 @@ export class DrawingsPrimitive {
         this.renderPosition(ctx, d, g, selected || !this.showSelection)
       } else if (d.type === 'text') {
         this.renderText(ctx, d, g, selected)
+      } else if (d.type === 'pen') {
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        g.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+        if (g.pts.length === 1) ctx.lineTo(g.pts[0][0] + 0.01, g.pts[0][1])
+        ctx.stroke()
+        if (selected) {
+          // выделенный штрих подсвечиваем пунктирным ободком
+          ctx.save()
+          ctx.setLineDash([3 * k, 5 * k])
+          ctx.lineWidth = (d.width + 6) * k
+          ctx.globalAlpha = 0.25
+          ctx.stroke()
+          ctx.restore()
+        }
       } else {
         ctx.beginPath()
         for (const [x1, y1, x2, y2] of g.lines) {
@@ -934,6 +963,7 @@ export class DrawingController {
       patch.p1 = { ...d.p1, time: T(d.p1.time), price: P(d.p1.price) }
       patch.p2 = { ...d.p2, time: T(d.p2.time), price: P(d.p2.price) }
     }
+    if (d.pts) patch.pts = d.pts.map((p) => ({ time: T(p.time), price: P(p.price) }))
     if (d.entry) {
       patch.entry = { ...d.entry, time: T(d.entry.time), price: P(d.entry.price) }
       patch.stop = P(d.stop)
@@ -946,7 +976,7 @@ export class DrawingController {
 
   // Магнит работает, когда он включён (или зажата Ctrl) и мы рисуем или тянем точку рисунка
   get magnetActive() {
-    return (settings.magnet || draw.ctrl) && (draw.tool !== 'cursor' || this.mode === 'place' || this.mode === 'measure' || this.mode === 'paper' || (this.dragInfo && this.dragInfo.part !== 'body'))
+    return (settings.magnet || draw.ctrl) && draw.tool !== 'pen' && (draw.tool !== 'cursor' || this.mode === 'place' || this.mode === 'measure' || this.mode === 'paper' || (this.dragInfo && this.dragInfo.part !== 'body'))
   }
 
   // Перекрестие «прилипает» к ценам свечи: открытие, максимум, минимум, закрытие
@@ -998,11 +1028,11 @@ export class DrawingController {
 
   // Точка под мышью: время + цена. С магнитом (или с зажатым Ctrl) цена липнет к ближайшей
   // из цен свечи: открытие, максимум, минимум, закрытие
-  point(x, y, e) {
+  point(x, y, e, free = false) {
     const a = this.a
     const time = a.xToTime(x)
     let price = a.yToPrice(y)
-    if ((settings.magnet || draw.ctrl || e?.ctrlKey) && price != null) {
+    if (!free && (settings.magnet || draw.ctrl || e?.ctrlKey) && price != null) {
       const bar = a.barAtX(x)
       if (bar) {
         let best = Infinity
@@ -1061,6 +1091,19 @@ export class DrawingController {
     }
 
     const tool = draw.tool
+    if (tool === 'pen') {
+      // карандаш: зажали — рисуем, отпустили — штрих готов; инструмент остаётся включённым (выключает Esc)
+      const p = this.point(x, y, e, true)
+      if (!p) return
+      const d = { id: uid(), type: 'pen', color: settings.color, width: settings.width, dash: settings.dash, pts: [p] }
+      draw.add(this.key, d, false) // в историю откатов штрих попадёт целиком, когда будет закончен
+      this.mode = 'pen'
+      this.penId = d.id
+      this.penLast = { x, y }
+      if (settings.hidden) draw.setSetting('hidden', false)
+      this.grab(e)
+      return
+    }
     if (tool !== 'cursor') {
       const p = this.point(x, y, e)
       if (!p) return
@@ -1120,6 +1163,23 @@ export class DrawingController {
     // магнит: показываем, к какой цене прилипнет точка
     if (this.magnetActive && this.inside(x, y)) this.setSnap(this.point(x, y, e))
     else this.setSnap(null)
+    if (this.mode === 'pen') {
+      // добавляем точку, когда рука сместилась хотя бы на 2 пикселя — линия получается плавной и лёгкой
+      const d0 = draw.find(this.key, this.penId)
+      if (!d0) return
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []
+      for (const ev of evs.length ? evs : [e]) {
+        const q = this.local(ev)
+        if (Math.hypot(q.x - this.penLast.x, q.y - this.penLast.y) < 2) continue
+        if (d0.pts.length >= 1500) break
+        const p = this.point(q.x, q.y, ev, true)
+        const d = draw.find(this.key, this.penId)
+        if (!p || !d) continue
+        this.penLast = q
+        draw.update(this.key, this.penId, { pts: [...d.pts, { time: p.time, price: p.price }] }, false)
+      }
+      return
+    }
     if (this.mode === 'measure') {
       const p = this.point(x, y, e)
       if (p) this.measure.p2 = p
@@ -1161,7 +1221,13 @@ export class DrawingController {
   }
 
   up(e) {
-    if (this.mode === 'paper') {
+    if (this.mode === 'pen') {
+      const d = draw.find(this.key, this.penId)
+      this.mode = null
+      this.penId = null
+      if (d && d.pts.length < 2) draw.remove(this.key, d.id) // просто щелчок без движения — штриха нет
+      else draw.save()
+    } else if (this.mode === 'paper') {
       const { item, price } = this.paperDrag
       this.mode = null
       this.paperDrag = null
@@ -1278,6 +1344,7 @@ export class DrawingController {
       this.pane.drawPrim?.requestUpdate()
     }
     if (this.mode === 'place') draw.remove(this.key, this.placeId)
+    if (this.mode === 'pen') draw.remove(this.key, this.penId)
     this.mode = null
     this.blocking = false
   }
@@ -1315,6 +1382,7 @@ export class DrawingController {
       patch = {}
       if (orig.price != null) patch.price = shiftP(orig.price)
       if (orig.time != null) patch.time = shiftT(orig.time)
+      if (orig.pts) patch.pts = orig.pts.map((p) => ({ time: shiftT(p.time), price: shiftP(p.price) }))
       if (orig.p1) {
         patch.p1 = { time: shiftT(orig.p1.time), price: shiftP(orig.p1.price) }
         patch.p2 = { time: shiftT(orig.p2.time), price: shiftP(orig.p2.price) }

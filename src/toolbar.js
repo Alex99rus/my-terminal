@@ -19,6 +19,7 @@ const ICONS = {
   short: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ef5350" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"/><path d="M5 13l7 7 7-7"/></svg>',
   ruler: svg('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
   text: svg('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
+  pen: svg('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/>'),
   alert: svg('<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>'),
   magnet: svg('<path d="M6 4v8a6 6 0 0012 0V4"/><path d="M6 8h4M14 8h4"/>'),
   eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
@@ -473,7 +474,7 @@ export function initToolbar({ getActiveKey, getPanes, onStep }) {
   window.addEventListener('blur', () => draw.setCtrl(false))
 
   // ---------- Клавиши ----------
-  const HOTKEYS = { KeyH: 'hline', KeyJ: 'hray', KeyV: 'vline', KeyT: 'trend', KeyR: 'rect', KeyF: 'fib' } // Alt+A — в alerts.js
+  const HOTKEYS = { KeyH: 'hline', KeyJ: 'hray', KeyV: 'vline', KeyT: 'trend', KeyR: 'rect', KeyF: 'fib', KeyP: 'pen' } // Alt+A — в alerts.js
   // Стрелки двигают выделенный рисунок на один шаг цены / одну свечу, с Shift — на десять.
   // Слушаем раньше остальных (capture), чтобы ↑↓ не переключали монету в списке, пока что-то выделено.
   window.addEventListener('keydown', (e) => {
