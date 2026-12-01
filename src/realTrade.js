@@ -25,6 +25,9 @@ export function initRealTrade({ getActive, toast }) {
   let side = 'buy'
   let type = 'market'
   let busy = false
+  let hist = null // история сделок: { market, rows, pnl, fees, days }
+  let histErr = ''
+  let histLoading = false
 
   async function call(path, body) {
     const r = await fetch(path, { method: 'POST', headers: { 'X-Key': readKey(), 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
@@ -40,7 +43,7 @@ export function initRealTrade({ getActive, toast }) {
       <b>💰 Реал</b>
       <select class="rt-market"></select>
       <span class="pp-sum"></span>
-      <div class="pp-tabs"><button data-tab="positions">Позиции</button><button data-tab="orders">Ордера</button></div>
+      <div class="pp-tabs"><button data-tab="positions">Позиции</button><button data-tab="orders">Ордера</button><button data-tab="history">История</button></div>
       <button class="pp-set-btn rt-refresh" title="Обновить">⟳</button>
       <button class="pp-hide" title="Скрыть панель">✕</button>
     </div>
@@ -85,8 +88,8 @@ export function initRealTrade({ getActive, toast }) {
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', up)
   })
-  for (const b of panel.querySelectorAll('.pp-tabs button')) b.onclick = () => { ui.tab = b.dataset.tab; saveUI(); render() }
-  sel.onchange = () => { ui.market = sel.value; saveUI(); acc = null; accErr = ''; render(); refresh() }
+  for (const b of panel.querySelectorAll('.pp-tabs button')) b.onclick = () => { ui.tab = b.dataset.tab; if (ui.tab === 'history') { hist = null; histErr = '' } saveUI(); render() }
+  sel.onchange = () => { ui.market = sel.value; saveUI(); acc = null; accErr = ''; hist = null; render(); refresh() }
   $('.rt-refresh').onclick = () => refresh()
 
   // ---------- данные ----------
@@ -102,6 +105,18 @@ export function initRealTrade({ getActive, toast }) {
       btn.hidden = true
       document.body.classList.remove('real-on') // не владелец или сервер недоступен
     }
+  }
+  async function loadHistory() {
+    if (!status || !ui.market || !status.accounts[ui.market]?.configured || histLoading) return
+    histLoading = true
+    histErr = ''
+    render()
+    try {
+      const a = getActive()
+      hist = { market: ui.market, ...(await call('/api/trade/history', { market: ui.market, symbol: a && a.market === ui.market ? a.symbol : undefined, days: 7 })) }
+    } catch (e) { histErr = e.message }
+    histLoading = false
+    render()
   }
   async function refresh() {
     if (!ui.open || !status || !ui.market) return
@@ -145,6 +160,16 @@ export function initRealTrade({ getActive, toast }) {
     // таблицы
     const t = $('.pp-table')
     if (!a?.configured) { t.innerHTML = '<div class="pp-empty">Нет ключа для этого рынка.</div>'; return }
+    if (ui.tab === 'history') {
+      if (histLoading) { t.innerHTML = '<div class="pp-empty">Загрузка истории…</div>'; return }
+      if (histErr) { t.innerHTML = `<div class="pp-empty down">${esc(histErr)}</div>`; return }
+      if (!hist || hist.market !== ui.market) { t.innerHTML = '<div class="pp-empty">Загрузка…</div>'; loadHistory(); return }
+      const dt = (ms) => new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      const rows = hist.rows.map((r) => `<tr><td>${dt(r.time)}</td><td><b>${esc(r.symbol)}</b></td><td class="${r.side === 'buy' ? 'up' : 'down'}">${r.side === 'buy' ? 'Покупка' : 'Продажа'}</td><td>${num(r.price, 8)}</td><td>${num(r.qty, 8)}</td><td>${num(r.fee, 6)} ${esc(r.fee_cur || '')}</td><td class="${r.pnl > 0 ? 'up' : r.pnl < 0 ? 'down' : ''}">${r.pnl == null ? '—' : num(r.pnl)}</td></tr>`).join('')
+      const sum = `<div class="pp-empty" style="text-align:left">За ${hist.days} дн.: сделок ${hist.rows.length}` + (hist.pnl != null ? ` · результат <b class="${hist.pnl >= 0 ? 'up' : 'down'}">${num(hist.pnl)} $</b>` : '') + (hist.fees != null ? ` · комиссии ${num(hist.fees, 4)} $` : '') + ' <button class="pp-set-btn rt-hrefresh">⟳ обновить</button></div>'
+      t.innerHTML = sum + (rows ? `<table><tr><th>Время</th><th>Монета</th><th>Сторона</th><th>Цена</th><th>Объём</th><th>Комиссия</th><th>Результат $</th></tr>${rows}</table>` : '')
+      return
+    }
     if (!acc) { t.innerHTML = '<div class="pp-empty">Загрузка…</div>'; return }
     if (ui.tab === 'positions') {
       if (!isFut()) {
@@ -239,6 +264,7 @@ export function initRealTrade({ getActive, toast }) {
   $('.pp-table').onclick = (e) => {
     const c = e.target.closest('button')
     if (!c) return
+    if (c.classList.contains('rt-hrefresh')) { hist = null; return render() }
     if (c.dataset.close) {
       if (confirm(`Закрыть позицию ${c.dataset.close} по рынку и снять её ордера?`)) act(() => call('/api/trade/close', { market: ui.market, symbol: c.dataset.close, confirm: true }), '✅ Позиция закрыта')
     } else if (c.dataset.cancel) {

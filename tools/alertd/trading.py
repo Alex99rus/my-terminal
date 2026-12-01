@@ -202,6 +202,67 @@ def _order(o, algo=False):
     }
 
 
+def history(p):
+    """История исполненных сделок за последние дни (только чтение)."""
+    market = p.get('market')
+    if market not in MARKETS:
+        raise TradeError('Неизвестный рынок')
+    try:
+        days = min(max(int(p.get('days') or 7), 1), 7)
+    except (TypeError, ValueError):
+        days = 7
+    since = int((time.time() - days * 86400) * 1000)
+    with _locks[market]:
+        ex = get_exchange(market)
+        trades = []
+        if market in ('bybit-futures', 'bybit-spot'):
+            try:
+                trades = ex.fetch_my_trades(None, since, 200)
+            except Exception as e:  # noqa: BLE001
+                raise TradeError('Не удалось получить историю: ' + err_text(e)) from None
+        else:
+            # Binance отдаёт сделки только по одной монете, поэтому сначала выясняем, по каким монетам что-то было
+            syms = set()
+            if p.get('symbol'):
+                syms.add(p['symbol'])
+            try:
+                if market == 'futures':
+                    for i in ex.fapiPrivateGetIncome({'startTime': since, 'limit': 1000}):
+                        if i.get('symbol'):
+                            syms.add(i['symbol'])
+                else:
+                    for a, v in (ex.fetch_balance().get('total') or {}).items():
+                        if v and a not in ('USDT', 'USDC', 'BUSD', 'FDUSD'):
+                            syms.add(a + 'USDT')
+            except Exception as e:  # noqa: BLE001
+                log('история: список монет не получен', market, type(e).__name__)
+            for sym in sorted(syms)[:15]:
+                try:
+                    trades += ex.fetch_my_trades(resolve(ex, market, sym), since, 200)
+                except Exception as e:  # noqa: BLE001
+                    log('история: монета пропущена', market, sym, type(e).__name__)
+        rows = []
+        for t in trades:
+            info = t.get('info') or {}
+            fee = t.get('fee') or {}
+            pnl = info.get('realizedPnl')
+            rows.append({
+                'time': t.get('timestamp'),
+                'symbol': info.get('symbol') or (t.get('symbol') or '').replace('/', '').split(':')[0],
+                'side': t.get('side'),
+                'price': t.get('price'),
+                'qty': t.get('amount'),
+                'fee': fee.get('cost'),
+                'fee_cur': fee.get('currency'),
+                'pnl': float(pnl) if pnl not in (None, '') else None,
+            })
+        rows.sort(key=lambda r: r['time'] or 0, reverse=True)
+        rows = rows[:200]
+        pnls = [r['pnl'] for r in rows if r['pnl'] is not None]
+        fees = [float(r['fee']) for r in rows if r['fee'] is not None and r['fee_cur'] in ('USDT', 'USDC', None)]
+        return {'days': days, 'rows': rows, 'pnl': sum(pnls) if pnls else None, 'fees': sum(fees) if fees else None}
+
+
 def max_leverage(p):
     """Максимальное плечо для монеты: по данным биржи, но не выше потолка на сервере."""
     market = p.get('market')
