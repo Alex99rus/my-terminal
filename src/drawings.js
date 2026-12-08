@@ -561,8 +561,13 @@ export class DrawingsPrimitive {
     const items = []
     const a = this.a
     const label = (price, color, prefix = '') => {
-      const y = a.priceToY(price)
+      let y = a.priceToY(price)
       if (y == null) return
+      // цена вне видимой области шкалы: подпись прижимаем к краю со стрелкой (↑ выше экрана, ↓ ниже), а не прячем среди других цен
+      const h = a.height?.() || 0
+      const edge = ((style.fontSize || 12) + 7) / 2
+      if (h > 0 && y < edge) { prefix = '↑ ' + prefix; y = edge }
+      else if (h > 0 && y > h - edge) { prefix = '↓ ' + prefix; y = h - edge }
       items.push({ y, text: prefix + a.format(price), color })
     }
     const key = this.getKey()
